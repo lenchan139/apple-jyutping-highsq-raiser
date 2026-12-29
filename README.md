@@ -22,11 +22,13 @@ Boost dynamic candidate ranking in macOS built-in Cantonese Pinyin (Jyutping) by
 
 ```bash
 make build   # swiftc -O train_tyim.swift -o train_tyim
-make lists   # 下載 rime-cantonese 並產生 top_chars.tsv 與 top_words.tsv
+make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 TSV 清單
 ```
 
 * `top_chars.tsv`：每個無聲調粵拼音節最高頻的第一名**單字**（依詞頻降序）
 * `top_words.tsv`：前 2,000 個最高頻 2～4 字**廣東話詞語**（每個無聲調拼音取第一名）
+* `edb_chars.tsv`：限定在**香港教育局《香港小學學習字詞表》**收錄範圍內的單字清單（每個無聲調音節取第一名）
+* `edb_words.tsv`：所有字皆屬於**《香港小學學習字詞表》**的高頻 2～4 字詞語清單（前 2,000 個）
 
 ## 使用方式 / Usage
 
@@ -37,6 +39,8 @@ make lists   # 下載 rime-cantonese 並產生 top_chars.tsv 與 top_words.tsv
 # 語法：./train_tyim --batch <tsv檔案> [重複=3] [起始=1] [上限=50]
 ./train_tyim --batch top_chars.tsv 3 1 20
 ./train_tyim --batch top_words.tsv 3 1 30
+./train_tyim --batch edb_chars.tsv 3 1 50
+./train_tyim --batch edb_words.tsv 3 1 50
 # 上限填 0 代表從起始筆數一路跑到結尾
 ./train_tyim --batch top_chars.tsv 3 1 0
 ```
@@ -61,4 +65,7 @@ make clean
 
 ## 資料來源與致謝 / Attribution
 
-詞頻與粵拼讀音資料來自 [`rime/rime-cantonese`](https://github.com/rime/rime-cantonese)（`essay-cantonese.txt`、`jyut6ping3.chars.dict.yaml`、`jyut6ping3.words.dict.yaml`），該專案以 **CC-BY-4.0** 授權釋出。本 repo 不直接內含下載的原始詞庫檔案，請透過 `make lists` 自動產生。
+* 詞頻與粵拼讀音資料來自 [`rime/rime-cantonese`](https://github.com/rime/rime-cantonese)（`essay-cantonese.txt`、`jyut6ping3.chars.dict.yaml`、`jyut6ping3.words.dict.yaml`），以 **CC-BY-4.0** 授權釋出。
+* 香港小學字表來自 [`rime-aca/character_set`](https://github.com/rime-aca/character_set) 的 `香港小學學習字詞表.txt`（參照香港教育局《香港小學學習字詞表》）。
+
+本 repo 不直接內含下載的原始詞庫檔案，請透過 `make lists` 自動產生。

@@ -1,6 +1,7 @@
 train_tyim
 *.dict.yaml
 essay-cantonese.txt
+edb_hk_primary.txt
 *.tsv
 .DS_Store
 __pycache__/

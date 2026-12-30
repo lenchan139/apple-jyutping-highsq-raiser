@@ -195,9 +195,9 @@ func selectOnce(
     afterPath: String,
     skipIfFirst: Bool,
     logOCR: Bool
-) -> (selected: Bool, alreadyFirst: Bool, page: Int, pos: Int, steps: [String], failedCapture: Bool) {
+) -> (selected: Bool, alreadyFirst: Bool, page: Int, pos: Int, steps: [String], failedAt: String, lastOCR: String, failedCapture: Bool) {
     guard let beforeImg = captureScreen(to: beforePath) else {
-        return (false, false, 0, 0, [], true)
+        return (false, false, 0, 0, [], "", "", true)
     }
 
     sendKeys(pinyin)
@@ -211,6 +211,7 @@ func selectOnce(
 
     while !remaining.isEmpty {
         var prevRaw = ""
+        var lastRaw = ""
         var usedDownArrowFallback = false
         var segMatched = false
 
@@ -219,6 +220,7 @@ func selectOnce(
             let cropped = cropChangedRegion(before: beforeImg, after: afterImg) ?? afterImg
             let (pairs, rawLines) = ocrCandidates(from: cropped)
             let rawStr = rawLines.joined(separator: " | ")
+            lastRaw = rawStr
 
             if logOCR && isFirstStep {
                 print("  [第 \(page) 頁 OCR] \(rawStr)")
@@ -229,7 +231,7 @@ func selectOnce(
                 if skipIfFirst && isFirstStep && hit.matched == target && page == 1 && hit.pos == 1 {
                     sendKey(escapeKey)
                     usleep(120_000)
-                    return (false, true, 1, 1, [], false)
+                    return (false, true, 1, 1, [], "", "", false)
                 }
                 sendKey(keyCode)
                 usleep(220_000)
@@ -261,13 +263,16 @@ func selectOnce(
         }
 
         if !segMatched {
+            // Double ESC clears any partially selected multi-segment preedit
+            sendKey(escapeKey)
+            usleep(60_000)
             sendKey(escapeKey)
             usleep(120_000)
-            return (false, false, firstPage, firstPos, steps, false)
+            return (false, false, firstPage, firstPos, steps, remaining, lastRaw, false)
         }
     }
 
-    return (true, false, firstPage, firstPos, steps, false)
+    return (true, false, firstPage, firstPos, steps, "", "", false)
 }
 
 func stripQuotes(_ s: String) -> String {
@@ -429,7 +434,7 @@ if args[1] == "--ocr-train", args.count >= 4 {
             let res = selectOnce(
                 pinyin: pinyin,
                 target: target,
-                maxPages: 12,
+                maxPages: 15,
                 beforePath: beforePath,
                 afterPath: afterPath,
                 skipIfFirst: true,
@@ -463,9 +468,11 @@ if args[1] == "--ocr-train", args.count >= 4 {
                     selectionsSinceClear = 0
                 }
             } else {
+                let done = res.steps.isEmpty ? "" : "，已完成 \(res.steps.joined(separator: " + "))"
+                let ocrPreview = String(res.lastOCR.prefix(80))
+                print("\(label)：第 \(rep)/\(repeats) 次未找到（卡在「\(res.failedAt)」\(done) | 最後 OCR: \(ocrPreview)）")
                 if rep == 1 {
                     notFoundWords += 1
-                    print("\(label)：未找到，跳過")
                 }
                 break
             }

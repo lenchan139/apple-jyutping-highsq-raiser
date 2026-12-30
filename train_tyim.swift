@@ -173,11 +173,18 @@ func ocrCandidates(from image: CGImage) -> (pairs: [(Int, String)], rawLines: [S
     return (pairs, rawLines)
 }
 
-func matchCandidate(pairs: [(Int, String)], target: String) -> (Int, String)? {
-    if let exact = pairs.first(where: { $0.1 == target }) {
-        return exact
+func matchLongestPrefix(pairs: [(Int, String)], remaining: String) -> (pos: Int, matched: String)? {
+    let chars = Array(remaining)
+    for len in stride(from: chars.count, through: 1, by: -1) {
+        let prefix = String(chars[0..<len])
+        if let exact = pairs.first(where: { $0.1 == prefix }) {
+            return (exact.0, prefix)
+        }
     }
-    return pairs.first(where: { $0.1.contains(target) })
+    if chars.count == 1, let hit = pairs.first(where: { $0.1.contains(remaining) }) {
+        return (hit.0, remaining)
+    }
+    return nil
 }
 
 func selectOnce(
@@ -188,58 +195,79 @@ func selectOnce(
     afterPath: String,
     skipIfFirst: Bool,
     logOCR: Bool
-) -> (selected: Bool, alreadyFirst: Bool, page: Int, pos: Int, failedCapture: Bool) {
+) -> (selected: Bool, alreadyFirst: Bool, page: Int, pos: Int, steps: [String], failedCapture: Bool) {
     guard let beforeImg = captureScreen(to: beforePath) else {
-        return (false, false, 0, 0, true)
+        return (false, false, 0, 0, [], true)
     }
 
     sendKeys(pinyin)
     usleep(280_000)
 
-    var prevRaw = ""
-    var usedDownArrowFallback = false
+    var remaining = target
+    var steps: [String] = []
+    var isFirstStep = true
+    var firstPage = 0
+    var firstPos = 0
 
-    for page in 1...maxPages {
-        guard let afterImg = captureScreen(to: afterPath) else { break }
-        let cropped = cropChangedRegion(before: beforeImg, after: afterImg) ?? afterImg
-        let (pairs, rawLines) = ocrCandidates(from: cropped)
-        let rawStr = rawLines.joined(separator: " | ")
+    while !remaining.isEmpty {
+        var prevRaw = ""
+        var usedDownArrowFallback = false
+        var segMatched = false
 
-        if logOCR {
-            print("  [第 \(page) 頁 OCR] \(rawStr)")
-        }
+        for page in 1...maxPages {
+            guard let afterImg = captureScreen(to: afterPath) else { break }
+            let cropped = cropChangedRegion(before: beforeImg, after: afterImg) ?? afterImg
+            let (pairs, rawLines) = ocrCandidates(from: cropped)
+            let rawStr = rawLines.joined(separator: " | ")
 
-        if let hit = matchCandidate(pairs: pairs, target: target),
-           let keyCode = digitKeyCodes[hit.0] {
-            if skipIfFirst && page == 1 && hit.0 == 1 {
-                sendKey(escapeKey)
-                usleep(120_000)
-                return (false, true, 1, 1, false)
+            if logOCR && isFirstStep {
+                print("  [第 \(page) 頁 OCR] \(rawStr)")
             }
-            sendKey(keyCode)
-            usleep(150_000)
-            return (true, false, page, hit.0, false)
-        }
 
-        if page > 1 && rawStr == prevRaw {
-            if !usedDownArrowFallback {
-                usedDownArrowFallback = true
-                sendKey(downArrowKey)
+            if let hit = matchLongestPrefix(pairs: pairs, remaining: remaining),
+               let keyCode = digitKeyCodes[hit.pos] {
+                if skipIfFirst && isFirstStep && hit.matched == target && page == 1 && hit.pos == 1 {
+                    sendKey(escapeKey)
+                    usleep(120_000)
+                    return (false, true, 1, 1, [], false)
+                }
+                sendKey(keyCode)
                 usleep(220_000)
-                continue
-            } else {
+                steps.append("\(hit.matched)[P\(page)#\(hit.pos)]")
+                if isFirstStep {
+                    firstPage = page
+                    firstPos = hit.pos
+                    isFirstStep = false
+                }
+                remaining = String(remaining.dropFirst(hit.matched.count))
+                segMatched = true
                 break
             }
-        }
-        prevRaw = rawStr
 
-        sendKey(usedDownArrowFallback ? downArrowKey : equalKey)
-        usleep(220_000)
+            if page > 1 && rawStr == prevRaw {
+                if !usedDownArrowFallback {
+                    usedDownArrowFallback = true
+                    sendKey(downArrowKey)
+                    usleep(220_000)
+                    continue
+                } else {
+                    break
+                }
+            }
+            prevRaw = rawStr
+
+            sendKey(usedDownArrowFallback ? downArrowKey : equalKey)
+            usleep(220_000)
+        }
+
+        if !segMatched {
+            sendKey(escapeKey)
+            usleep(120_000)
+            return (false, false, firstPage, firstPos, steps, false)
+        }
     }
 
-    sendKey(escapeKey)
-    usleep(120_000)
-    return (false, false, 0, 0, false)
+    return (true, false, firstPage, firstPos, steps, false)
 }
 
 func stripQuotes(_ s: String) -> String {
@@ -353,7 +381,11 @@ if args[1] == "--ocr-train", args.count >= 4 {
         }
         if res.selected {
             successCount += 1
-            print("[\(round)/\(count)] 第 \(res.page) 頁第 \(res.pos) 位找到「\(target)」→ 已選取")
+            if res.steps.count > 1 {
+                print("[\(round)/\(count)] 分詞選取「\(target)」（\(res.steps.joined(separator: " + "))）→ 已選取")
+            } else {
+                print("[\(round)/\(count)] 第 \(res.page) 頁第 \(res.pos) 位找到「\(target)」→ 已選取")
+            }
         } else {
             print("[\(round)/\(count)] 未找到「\(target)」，已按 ESC 取消")
         }
@@ -421,7 +453,11 @@ if args[1] == "--ocr-train", args.count >= 4 {
                 wordSelected += 1
                 totalSelected += 1
                 selectionsSinceClear += 1
-                print("\(label)：第 \(rep)/\(repeats) 次（第 \(res.page) 頁第 \(res.pos) 位）→ 已選取")
+                if res.steps.count > 1 {
+                    print("\(label)：第 \(rep)/\(repeats) 次（分詞：\(res.steps.joined(separator: " + "))）→ 已選取")
+                } else {
+                    print("\(label)：第 \(rep)/\(repeats) 次（第 \(res.page) 頁第 \(res.pos) 位）→ 已選取")
+                }
                 if selectionsSinceClear >= 25 {
                     clearTextBox()
                     selectionsSinceClear = 0

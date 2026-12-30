@@ -98,31 +98,94 @@ func cropChangedRegion(before: CGImage, after: CGImage) -> CGImage? {
     let w = b.width
     let h = b.height
     let step = 4
-    var minX = w, minY = h, maxX = 0, maxY = 0
-    var diffCount = 0
+    let startY = min(h, 90) // Skip macOS menu bar
+    let stripH = 60
+    let numYStrips = (h + stripH - 1) / stripH
+    var yHist = [Int](repeating: 0, count: numYStrips)
+    var pts: [(Int, Int)] = []
+    pts.reserveCapacity(4096)
 
-    for y in stride(from: 0, to: h, by: step) {
+    for y in stride(from: startY, to: h, by: step) {
         let rowOffset = y * w * 4
+        let yBin = y / stripH
         for x in stride(from: 0, to: w, by: step) {
             let idx = rowOffset + x * 4
             let dr = abs(Int(a.bytes[idx]) - Int(b.bytes[idx]))
             let dg = abs(Int(a.bytes[idx + 1]) - Int(b.bytes[idx + 1]))
             let db = abs(Int(a.bytes[idx + 2]) - Int(b.bytes[idx + 2]))
             if dr + dg + db > 30 {
-                if x < minX { minX = x }
-                if x > maxX { maxX = x }
-                if y < minY { minY = y }
-                if y > maxY { maxY = y }
-                diffCount += 1
+                yHist[yBin] += 1
+                pts.append((x, y))
             }
         }
     }
 
-    if diffCount < 20 || minX >= maxX || minY >= maxY {
-        return nil
-    }
+    if pts.count < 20 { return nil }
 
-    let pad = 24
+    // Find densest vertical strip (candidate bar)
+    var peakYStrip = 0
+    var peakYCount = 0
+    for i in 0..<numYStrips {
+        if yHist[i] > peakYCount {
+            peakYCount = yHist[i]
+            peakYStrip = i
+        }
+    }
+    if peakYCount < 10 { return nil }
+
+    let yThresh = max(5, peakYCount / 10)
+    var topStrip = peakYStrip
+    var botStrip = peakYStrip
+    while topStrip > 0 && yHist[topStrip - 1] >= yThresh && (botStrip - topStrip) < 6 {
+        topStrip -= 1
+    }
+    while botStrip < numYStrips - 1 && yHist[botStrip + 1] >= yThresh && (botStrip - topStrip) < 6 {
+        botStrip += 1
+    }
+    let bandMinY = topStrip * stripH
+    let bandMaxY = min(h, (botStrip + 1) * stripH)
+
+    // Filter to points inside the vertical band and find densest horizontal cluster
+    let stripW = 120
+    let numXStrips = (w + stripW - 1) / stripW
+    var xHist = [Int](repeating: 0, count: numXStrips)
+    var bandPts: [(Int, Int)] = []
+    for (x, y) in pts where y >= bandMinY && y <= bandMaxY {
+        xHist[x / stripW] += 1
+        bandPts.append((x, y))
+    }
+    if bandPts.isEmpty { return nil }
+
+    var peakXStrip = 0
+    var peakXCount = 0
+    for i in 0..<numXStrips {
+        if xHist[i] > peakXCount {
+            peakXCount = xHist[i]
+            peakXStrip = i
+        }
+    }
+    let xThresh = max(5, peakXCount / 10)
+    var leftStrip = peakXStrip
+    var rightStrip = peakXStrip
+    while leftStrip > 0 && xHist[leftStrip - 1] >= xThresh {
+        leftStrip -= 1
+    }
+    while rightStrip < numXStrips - 1 && xHist[rightStrip + 1] >= xThresh {
+        rightStrip += 1
+    }
+    let bandMinX = leftStrip * stripW
+    let bandMaxX = min(w, (rightStrip + 1) * stripW)
+
+    var minX = w, minY = h, maxX = 0, maxY = 0
+    for (x, y) in bandPts where x >= bandMinX && x <= bandMaxX {
+        if x < minX { minX = x }
+        if x > maxX { maxX = x }
+        if y < minY { minY = y }
+        if y > maxY { maxY = y }
+    }
+    if minX >= maxX || minY >= maxY { return nil }
+
+    let pad = 30
     let rx = max(0, minX - pad)
     let ry = max(0, minY - pad)
     let rw = min(w - rx, (maxX - minX) + pad * 2)

@@ -191,6 +191,150 @@ def build_top_words(
     return rows
 
 
+def build_pinyin_lookup(
+    chars_path: Path, words_path: Path
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Build primary toneless Jyutping lookup maps for single chars and words."""
+    tone_re = re.compile(r"[1-6]")
+    tone_space_re = re.compile(r"[1-6\s]+")
+
+    char_best: dict[str, tuple[str, float]] = {}
+    in_body = False
+    with chars_path.open("r", encoding="utf-8") as f:
+        for line in f:
+            raw = line.rstrip("\n")
+            if not in_body:
+                if raw.strip() == "...":
+                    in_body = True
+                continue
+            if not raw or raw.startswith("#"):
+                continue
+            parts = raw.split("\t")
+            if len(parts) < 2:
+                continue
+            ch, jyut = parts[0], parts[1].strip()
+            if len(ch) != 1:
+                continue
+            pinyin = tone_re.sub("", jyut)
+            if not (pinyin and pinyin.isascii() and pinyin.isalpha()):
+                continue
+            weight = 1.0
+            if len(parts) >= 3:
+                w = parts[2].strip()
+                if w.endswith("%"):
+                    try:
+                        weight = float(w[:-1]) / 100.0
+                    except ValueError:
+                        weight = 1.0
+                elif w:
+                    try:
+                        weight = float(w)
+                    except ValueError:
+                        weight = 1.0
+            prev = char_best.get(ch)
+            if prev is None or weight > prev[1]:
+                char_best[ch] = (pinyin, weight)
+
+    char_to_pinyin = {ch: p for ch, (p, _) in char_best.items()}
+
+    word_to_pinyin: dict[str, str] = {}
+    in_body = False
+    with words_path.open("r", encoding="utf-8") as f:
+        for line in f:
+            raw = line.rstrip("\n")
+            if not in_body:
+                if raw.strip() == "...":
+                    in_body = True
+                continue
+            if not raw or raw.startswith("#"):
+                continue
+            parts = raw.split("\t")
+            if len(parts) < 2:
+                continue
+            word, jyut = parts[0], parts[1].strip()
+            if word in word_to_pinyin or len(word) < 2:
+                continue
+            pinyin = tone_space_re.sub("", jyut)
+            if pinyin and pinyin.isascii() and pinyin.isalpha():
+                word_to_pinyin[word] = pinyin
+
+    return char_to_pinyin, word_to_pinyin
+
+
+def resolve_customs_yaml(
+    customs_path: Path,
+    char_to_pinyin: dict[str, str],
+    word_to_pinyin: dict[str, str],
+) -> None:
+    """Resolve `_: <target>` lines in customs.yaml to `<pinyin>: <target>` in-place."""
+    if not customs_path.exists():
+        return
+
+    lines = customs_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    new_lines: list[str] = []
+    resolved_count = 0
+    unresolved_count = 0
+
+    for raw_line in lines:
+        newline = "\n" if raw_line.endswith("\n") else ""
+        stripped_nl = raw_line[:-1] if newline else raw_line
+        leading_ws = stripped_nl[: len(stripped_nl) - len(stripped_nl.lstrip())]
+        content = stripped_nl.lstrip()
+
+        if not content.startswith("_:"):
+            new_lines.append(raw_line)
+            continue
+
+        rest = content[2:]
+        inline_comment = ""
+        if "#" in rest:
+            hash_pos = rest.index("#")
+            inline_comment = rest[hash_pos:].strip()
+            target_part = rest[:hash_pos].strip()
+        else:
+            target_part = rest.strip()
+
+        if len(target_part) >= 2 and (
+            (target_part[0] == '"' and target_part[-1] == '"')
+            or (target_part[0] == "'" and target_part[-1] == "'")
+        ):
+            target = target_part[1:-1].strip()
+        else:
+            target = target_part
+
+        if not target:
+            new_lines.append(raw_line)
+            continue
+
+        pinyin: str | None = None
+        if len(target) >= 2 and target in word_to_pinyin:
+            pinyin = word_to_pinyin[target]
+        elif len(target) == 1 and target in char_to_pinyin:
+            pinyin = char_to_pinyin[target]
+        elif len(target) >= 2:
+            char_pinyins = [char_to_pinyin.get(c) for c in target]
+            if all(p is not None for p in char_pinyins):
+                pinyin = "".join(p for p in char_pinyins if p is not None)
+
+        if pinyin:
+            comment = inline_comment if inline_comment else "# auto-resolved"
+            new_lines.append(f"{leading_ws}{pinyin}: {target}  {comment}{newline}")
+            resolved_count += 1
+        else:
+            print(f"Warning: could not resolve Jyutping for '{target}' in {customs_path.name}")
+            new_lines.append(raw_line)
+            unresolved_count += 1
+
+    if resolved_count > 0:
+        customs_path.write_text("".join(new_lines), encoding="utf-8")
+        print(
+            f"Resolved {resolved_count} '_:' entry/entries in {customs_path.name}"
+            + (f" ({unresolved_count} unresolved)" if unresolved_count else "")
+        )
+    elif unresolved_count > 0:
+        print(f"No '_:' entries resolved in {customs_path.name} ({unresolved_count} unresolved)")
+
+
 def main() -> None:
     essay_path = ensure_file(FILES[0])
     chars_path = ensure_file(FILES[1])
@@ -215,6 +359,9 @@ def main() -> None:
         build_top_words(
             words_path, word_freq, HERE / "edb_words.yaml", allowed_chars=edb_chars
         )
+
+    char_to_pinyin, word_to_pinyin = build_pinyin_lookup(chars_path, words_path)
+    resolve_customs_yaml(HERE / "customs.yaml", char_to_pinyin, word_to_pinyin)
 
 
 if __name__ == "__main__":

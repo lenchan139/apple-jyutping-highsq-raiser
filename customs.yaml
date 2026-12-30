@@ -1,0 +1,16 @@
+# 自訂字詞清單 / Custom Word List
+#
+# 用法 / Usage:
+#   1. 已知粵拼：<粵拼>: <目標字詞>
+#      Known Jyutping:  daa: 打
+#   2. 不知道粵拼（用 `_:` 開頭）：_: <目標字詞>
+#      Unknown Jyutping (`_:` prefix):  _: 唔該
+#      執行 `make lists`（或 `python3 build_lists.py`）時，腳本會自動查詢
+#      rime-cantonese 讀音表並原地補回正確的無聲調粵拼。
+#      Run `make lists` (or `python3 build_lists.py`) to auto-resolve `_:`
+#      entries into standard toneless Jyutping in-place.
+#
+# 範例 / Examples（移除開頭 `# ` 即可啟用）：
+# daa: 打
+# _: 唔該
+# _: 食咗飯未

@@ -30,7 +30,7 @@ make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 YAM
 * `edb_chars.yaml`：限定在**香港教育局《香港小學學習字詞表》**收錄範圍內的單字清單（每個無聲調音節取第一名）
 * `edb_words.yaml`：所有字皆屬於**《香港小學學習字詞表》**的高頻 2～4 字詞語清單（前 2,000 個）
 
-### 自訂或修改清單（YAML 格式）
+### 自訂或修改清單（YAML 格式 & `customs.yaml`）
 
 產生的清單採用直覺易讀的 YAML 格式，可直接用任意文字編輯器增刪或調整順序（解析器同時向下相容 TSV / CSV / 空白分隔）：
 
@@ -39,6 +39,19 @@ make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 YAM
 hai: 係  # 1124459
 ge: 嘅   # 975006
 daa: 打
+```
+
+如果你只想補幾個自己的常用字詞、而且**不知道粵拼**，可以直接編輯 `customs.yaml` 並以 `_:` 開頭：
+
+```yaml
+_: 唔該
+_: 食咗飯未
+```
+
+然後執行 `make lists`（或 `python3 build_lists.py`），腳本會自動從 `rime-cantonese` 讀音表反查並**原地補回正確的無聲調粵拼**（例如 `mgoi: 唔該`），接著執行：
+
+```bash
+./train_tyim --batch customs.yaml 3 1 0
 ```
 
 ## 使用方式 / Usage

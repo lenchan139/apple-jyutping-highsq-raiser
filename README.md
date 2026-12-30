@@ -22,13 +22,24 @@ Boost dynamic candidate ranking in macOS built-in Cantonese Pinyin (Jyutping) by
 
 ```bash
 make build   # swiftc -O train_tyim.swift -o train_tyim
-make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 TSV 清單
+make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 YAML 清單
 ```
 
-* `top_chars.tsv`：每個無聲調粵拼音節最高頻的第一名**單字**（依詞頻降序）
-* `top_words.tsv`：前 2,000 個最高頻 2～4 字**廣東話詞語**（每個無聲調拼音取第一名）
-* `edb_chars.tsv`：限定在**香港教育局《香港小學學習字詞表》**收錄範圍內的單字清單（每個無聲調音節取第一名）
-* `edb_words.tsv`：所有字皆屬於**《香港小學學習字詞表》**的高頻 2～4 字詞語清單（前 2,000 個）
+* `top_chars.yaml`：每個無聲調粵拼音節最高頻的第一名**單字**（依詞頻降序）
+* `top_words.yaml`：前 2,000 個最高頻 2～4 字**廣東話詞語**（每個無聲調拼音取第一名）
+* `edb_chars.yaml`：限定在**香港教育局《香港小學學習字詞表》**收錄範圍內的單字清單（每個無聲調音節取第一名）
+* `edb_words.yaml`：所有字皆屬於**《香港小學學習字詞表》**的高頻 2～4 字詞語清單（前 2,000 個）
+
+### 自訂或修改清單（YAML 格式）
+
+產生的清單採用直覺易讀的 YAML 格式，可直接用任意文字編輯器增刪或調整順序（解析器同時向下相容 TSV / CSV / 空白分隔）：
+
+```yaml
+# 格式：<粵拼>: <目標字詞>  # 詞頻（可自由增刪或調整順序）
+hai: 係  # 1124459
+ge: 嘅   # 975006
+daa: 打
+```
 
 ## 使用方式 / Usage
 
@@ -36,13 +47,13 @@ make lists   # 下載 rime-cantonese 與香港小學學習字詞表並產生 TSV
 
 ### 1. 批量訓練（推薦）
 ```bash
-# 語法：./train_tyim --batch <tsv檔案> [重複=3] [起始=1] [上限=50]
-./train_tyim --batch top_chars.tsv 3 1 20
-./train_tyim --batch top_words.tsv 3 1 30
-./train_tyim --batch edb_chars.tsv 3 1 50
-./train_tyim --batch edb_words.tsv 3 1 50
+# 語法：./train_tyim --batch <yaml檔案> [重複=3] [起始=1] [上限=50]
+./train_tyim --batch top_chars.yaml 3 1 20
+./train_tyim --batch top_words.yaml 3 1 30
+./train_tyim --batch edb_chars.yaml 3 1 50
+./train_tyim --batch edb_words.yaml 3 1 50
 # 上限填 0 代表從起始筆數一路跑到結尾
-./train_tyim --batch top_chars.tsv 3 1 0
+./train_tyim --batch top_chars.yaml 3 1 0
 ```
 * 若目標字詞**已在第 1 頁第 1 位**，會自動按 `ESC` 跳過。
 * 每選滿 25 次會自動 `Cmd+A` + `Delete` 清空文字框。

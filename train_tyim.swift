@@ -242,18 +242,57 @@ func selectOnce(
     return (false, false, 0, 0, false)
 }
 
+func stripQuotes(_ s: String) -> String {
+    let trimmed = s.trimmingCharacters(in: .whitespaces)
+    if trimmed.count >= 2,
+       (trimmed.hasPrefix("\"") && trimmed.hasSuffix("\"")) ||
+       (trimmed.hasPrefix("'") && trimmed.hasSuffix("'")) {
+        return String(trimmed.dropFirst().dropLast())
+    }
+    return trimmed
+}
+
 func loadBatchEntries(from path: String, start: Int, limit: Int) -> [(String, String)] {
     guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
         return []
     }
     var all: [(String, String)] = []
     for line in content.split(whereSeparator: \.isNewline) {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
-        let cols = trimmed.split(separator: "\t").map(String.init)
-        guard cols.count >= 2 else { continue }
-        let pinyin = cols[0].trimmingCharacters(in: .whitespaces)
-        let target = cols[1].trimmingCharacters(in: .whitespaces)
+        let rawTrimmed = line.trimmingCharacters(in: .whitespaces)
+        if rawTrimmed.isEmpty || rawTrimmed.hasPrefix("#") || rawTrimmed == "---" || rawTrimmed == "..." {
+            continue
+        }
+        // Strip inline comments
+        let withoutComment: String
+        if let hashIdx = rawTrimmed.firstIndex(of: "#") {
+            withoutComment = String(rawTrimmed[..<hashIdx]).trimmingCharacters(in: .whitespaces)
+        } else {
+            withoutComment = rawTrimmed
+        }
+        if withoutComment.isEmpty { continue }
+
+        let pinyin: String
+        let target: String
+        if let colonIdx = withoutComment.firstIndex(of: ":") {
+            pinyin = stripQuotes(String(withoutComment[..<colonIdx]))
+            target = stripQuotes(String(withoutComment[withoutComment.index(after: colonIdx)...]))
+        } else if withoutComment.contains("\t") {
+            let cols = withoutComment.split(separator: "\t").map(String.init)
+            guard cols.count >= 2 else { continue }
+            pinyin = stripQuotes(cols[0])
+            target = stripQuotes(cols[1])
+        } else if withoutComment.contains(",") {
+            let cols = withoutComment.split(separator: ",").map(String.init)
+            guard cols.count >= 2 else { continue }
+            pinyin = stripQuotes(cols[0])
+            target = stripQuotes(cols[1])
+        } else {
+            let cols = withoutComment.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard cols.count >= 2 else { continue }
+            pinyin = stripQuotes(cols[0])
+            target = stripQuotes(cols[1])
+        }
+
         if !pinyin.isEmpty && !target.isEmpty {
             all.append((pinyin, target))
         }
@@ -268,7 +307,7 @@ let args = CommandLine.arguments
 guard args.count >= 2 else {
     print("用法:")
     print("  \(args[0]) --ocr-train <拼音> <目標字> [次數=10]")
-    print("  \(args[0]) --batch <tsv檔案> [重複=3] [起始=1] [上限=50]")
+    print("  \(args[0]) --batch <yaml檔案> [重複=3] [起始=1] [上限=50]")
     print("  \(args[0]) --boost <拼音> [次數=20]   (當目標字已在第 1 位時快速連刷)")
     exit(0)
 }
@@ -330,7 +369,7 @@ if args[1] == "--ocr-train", args.count >= 4 {
 
     let entries = loadBatchEntries(from: tsvPath, start: start, limit: limit)
     guard !entries.isEmpty else {
-        print("ERROR: 找不到或無法讀取有效的 TSV 條目：\(tsvPath)")
+        print("ERROR: 找不到或無法讀取有效的 YAML/TSV/CSV 條目：\(tsvPath)")
         exit(1)
     }
 
@@ -419,5 +458,5 @@ if args[1] == "--ocr-train", args.count >= 4 {
     }
     print("完成！已強化第 1 位 \(count) 次。")
 } else {
-    print("參數錯誤，請使用 --ocr-train <拼音> <目標字> [次數]、--batch <tsv> [重複] [起始] [上限] 或 --boost <拼音> [次數]")
+    print("參數錯誤，請使用 --ocr-train <拼音> <目標字> [次數]、--batch <yaml> [重複] [起始] [上限] 或 --boost <拼音> [次數]")
 }

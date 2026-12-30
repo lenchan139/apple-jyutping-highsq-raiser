@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download rime-cantonese & HK EDB data and build top/edb TSV lists."""
+"""Download rime-cantonese & HK EDB data and build top/edb YAML lists."""
 
 from __future__ import annotations
 
@@ -132,8 +132,9 @@ def build_top_chars(
         reverse=True,
     )
     with out_path.open("w", encoding="utf-8") as f:
+        f.write("# 格式：<粵拼>: <目標字詞>  # 詞頻（可自由增刪或調整順序）\n")
         for pinyin, ch, sc in rows:
-            f.write(f"{pinyin}\t{ch}\t{sc}\n")
+            f.write(f"{pinyin}: {ch}  # {sc}\n")
     print(f"Wrote {len(rows)} entries to {out_path.name}")
     return rows
 
@@ -183,8 +184,9 @@ def build_top_words(
         reverse=True,
     )[:limit]
     with out_path.open("w", encoding="utf-8") as f:
+        f.write("# 格式：<粵拼>: <目標字詞>  # 詞頻（可自由增刪或調整順序）\n")
         for pinyin, word, freq in rows:
-            f.write(f"{pinyin}\t{word}\t{freq}\n")
+            f.write(f"{pinyin}: {word}  # {freq}\n")
     print(f"Wrote {len(rows)} entries to {out_path.name}")
     return rows
 
@@ -199,19 +201,19 @@ def main() -> None:
     edb_chars, edb_words_set = load_edb_set(edb_path)
     print(f"Loaded EDB set: {len(edb_chars)} chars, {len(edb_words_set)} words")
 
-    build_top_chars(chars_path, char_freq, HERE / "top_chars.tsv")
-    build_top_words(words_path, word_freq, HERE / "top_words.tsv")
+    build_top_chars(chars_path, char_freq, HERE / "top_chars.yaml")
+    build_top_words(words_path, word_freq, HERE / "top_words.yaml")
 
     build_top_chars(
-        chars_path, char_freq, HERE / "edb_chars.tsv", allowed_chars=edb_chars
+        chars_path, char_freq, HERE / "edb_chars.yaml", allowed_chars=edb_chars
     )
     if edb_words_set:
         build_top_words(
-            words_path, word_freq, HERE / "edb_words.tsv", allowed_words=edb_words_set
+            words_path, word_freq, HERE / "edb_words.yaml", allowed_words=edb_words_set
         )
     else:
         build_top_words(
-            words_path, word_freq, HERE / "edb_words.tsv", allowed_chars=edb_chars
+            words_path, word_freq, HERE / "edb_words.yaml", allowed_chars=edb_chars
         )
 
 

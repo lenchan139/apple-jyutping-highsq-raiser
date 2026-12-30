@@ -3,5 +3,7 @@ train_tyim
 essay-cantonese.txt
 edb_hk_primary.txt
 *.tsv
+top_*.yaml
+edb_*.yaml
 .DS_Store
 __pycache__/
